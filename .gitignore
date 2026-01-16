@@ -1,0 +1,32 @@
+# Maven
+target/
+*.war
+*.ear
+*.apk
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Eclipse
+.classpath
+.project
+.settings/
+
+# VS Code
+.vscode/
+
+# Mac
+.DS_Store
+
+# Logs
+logs/
+*.log
+
+# Docker
+.docker/
+
+# Kubernetes
+*.kubeconfig

@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  auth-service:
+    build: ./auth-service
+    image: auth-service:latest
+
+  catalog-service:
+    build: ./catalog-service
+    image: catalog-service:latest
+
+  booking-service:
+    build: ./booking-service
+    image: booking-service:latest
+
+  testimonial-service:
+    build: ./testimonial-service
+    image: testimonial-service:latest

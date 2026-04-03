@@ -101,7 +101,6 @@ jobs:
         with:
           projectBaseDir: ${{ matrix.service }}
           args: >
-            -Dsonar.projectKey=brillo-nail-lounge_${{ matrix.service }}
             -Dsonar.organization=${{ secrets.SONAR_ORGANIZATION }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

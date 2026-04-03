@@ -14,8 +14,8 @@ spec:
     spec:
       containers:
         - name: catalog-service
-          image: catalog-service:latest
-          imagePullPolicy: Never
+          image: ghcr.io/brillo-nail-lounge/catalog-service:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8082
           env:

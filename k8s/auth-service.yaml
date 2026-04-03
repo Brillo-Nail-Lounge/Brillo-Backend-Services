@@ -14,8 +14,8 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: auth-service:latest
-          imagePullPolicy: Never # Use local image
+          image: ghcr.io/brillo-nail-lounge/auth-service:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8081
           env:

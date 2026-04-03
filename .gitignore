@@ -30,3 +30,6 @@ logs/
 
 # Kubernetes
 *.kubeconfig
+
+# SonarQube
+.scannerwork/

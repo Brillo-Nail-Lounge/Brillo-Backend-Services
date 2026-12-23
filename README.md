@@ -2,118 +2,58 @@
 
 ## Overview
 
-Brillo Nail Lounge is a nail salon/spa booking platform built with **Java 21**, **Spring Boot 3.2.1**, and **Kubernetes**. The backend consists of four independent microservices, each with its own PostgreSQL database, communicating through a shared NGINX Ingress Controller.
+Brillo Nail Lounge is a nail salon/spa booking platform built with **Java 21**, **Spring Boot 3.2.1**, and **Kubernetes**. The backend is a set of independent microservices behind a Spring Cloud Gateway. Clients (customer Android/iOS apps and the Brillo Staff tablet apps) use a single base URL served by **gateway-service** on port **3000**.
 
-**Tech Stack:** Java 21 | Spring Boot 3.2.1 | Maven | Docker | Kubernetes | PostgreSQL 15
+**Tech Stack:** Java 21 | Spring Boot 3.2.1 | Spring Cloud Gateway | Maven | Docker | Kubernetes | PostgreSQL 16 | Flyway (staff-service)
 
 ---
 
-## Mermaid Architecture Diagram
+## Architecture Diagram
 
 ```mermaid
 graph TB
     subgraph External["External Clients"]
-        Client["Web / Mobile App"]
+        Customer["Customer Android / iOS"]
+        Staff["Brillo Staff Android / iPad"]
     end
 
-    subgraph Ingress["API Gateway Layer"]
-        NGINX["NGINX Ingress Controller"]
+    subgraph Gateway["gateway-service :3000"]
+        GW["Spring Cloud Gateway<br/>CORS + path routing"]
     end
 
     subgraph Services["Microservices Layer"]
-        Auth["auth-service<br/>Port 8081"]
-        Catalog["catalog-service<br/>Port 8082"]
-        Booking["booking-service<br/>Port 8083"]
-        Testimonial["testimonial-service<br/>Port 8084"]
+        Auth["auth-service<br/>:8081"]
+        Catalog["catalog-service<br/>:8082"]
+        Booking["booking-service<br/>:8083"]
+        Testimonial["testimonial-service<br/>:8084"]
+        StaffSvc["staff-service<br/>:8085"]
     end
 
-    subgraph Databases["Data Layer (PostgreSQL 15)"]
+    subgraph Databases["Data Layer (PostgreSQL 16)"]
         AuthDB[("auth_db")]
         CatalogDB[("catalog_db")]
         BookingDB[("booking_db")]
         TestimonialDB[("testimonial_db")]
+        StaffDB[("staff_db (reserved)")]
     end
 
-    subgraph Infra["Infrastructure"]
-        Adminer["Adminer<br/>Port 8080"]
-        SonarQube["SonarQube<br/>Code Quality"]
-    end
+    Customer -->|"HTTP/HTTPS"| GW
+    Staff -->|"HTTP/HTTPS"| GW
 
-    Client -->|"HTTP/HTTPS"| NGINX
-    NGINX -->|"/auth/**"| Auth
-    NGINX -->|"/catalog/**"| Catalog
-    NGINX -->|"/bookings/**"| Booking
-    NGINX -->|"/testimonials/**"| Testimonial
+    GW -->|"/api/auth/**, /api/profile,<br/>/api/loyalty, /api/account"| Auth
+    GW -->|"/api/services/**, /api/catalog/**"| Catalog
+    GW -->|"/api/bookings/**, /api/treatments/**"| Booking
+    GW -->|"/api/testimonials/**"| Testimonial
+    GW -->|"/api/staff/**"| StaffSvc
 
     Auth -->|"JPA"| AuthDB
     Catalog -->|"JPA"| CatalogDB
     Booking -->|"JPA"| BookingDB
+    StaffSvc -->|"JPA + Flyway"| BookingDB
     Testimonial -->|"JPA"| TestimonialDB
-
-    AuthDB --> PG[("PostgreSQL 15<br/>Single Instance")]
-    CatalogDB --> PG
-    BookingDB --> PG
-    TestimonialDB --> PG
-    PG --> Adminer
-
-    Auth -.->|"Google OAuth2"| Google["Google Auth Provider"]
-    SonarQube -.->|"Static Analysis"| Services
 ```
 
----
-
-## ASCII Architecture Diagram
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                      External Clients (Web / Mobile)                │
-└─────────────────────────────────┬───────────────────────────────────┘
-                                  │
-                                  ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                     NGINX Ingress Controller                        │
-│               (Routes traffic by path prefix)                       │
-└───┬───────────────┬───────────────┬───────────────┬─────────────────┘
-    │               │               │               │
-    ▼               ▼               ▼               ▼
-┌────────┐   ┌────────────┐  ┌────────────┐  ┌────────────┐
-│ /auth  │   │ /catalog   │  │ /bookings  │  │ /testi-    │
-│        │   │            │  │            │  │ monials    │
-└───┬────┘   └─────┬──────┘  └─────┬──────┘  └─────┬──────┘
-    │              │               │               │
-    ▼              ▼               ▼               ▼
-┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐
-│  auth-   │ │ catalog- │ │ booking- │ │testi-    │
-│  service │ │ service  │ │ service  │ │monial-   │
-│  (8081)  │ │ (8082)   │ │ (8083)   │ │service   │
-│          │ │          │ │          │ │(8084)    │
-│ Security │ │ Data     │ │ Booking  │ │          │
-│ OAuth2   │ │ Seeder   │ │ CRUD     │ │ Seed     │
-│ JWT      │ │          │ │          │ │ Data     │
-└────┬─────┘ └────┬─────┘ └────┬─────┘ └────┬─────┘
-     │             │             │             │
-     ▼             ▼             ▼             ▼
-┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐
-│ auth_db  │ │catalog_  │ │booking_  │ │testi-    │
-│          │ │   db     │ │   db     │ │monial_db │
-└────┬─────┘ └────┬─────┘ └────┬─────┘ └────┬─────┘
-     │             │             │             │
-     └─────────────┴──────┬──────┴─────────────┘
-                          │
-                          ▼
-              ┌─────────────────────┐
-              │    PostgreSQL 15     │
-              │  (Single Instance,   │
-              │   4 Databases)       │
-              └──────────┬──────────┘
-                         │
-                         ▼
-              ┌─────────────────────┐
-              │      Adminer        │
-              │   DB Management     │
-              │    (Port 8080)      │
-              └─────────────────────┘
-```
+In Kubernetes, NGINX Ingress sends `/api/*` to `gateway-service`, which fans out to the individual services. In local development and Docker Compose, clients talk to `gateway-service` directly on port 3000.
 
 ---
 
@@ -121,45 +61,126 @@ graph TB
 
 | Service | Port | Database | Purpose | Key Features |
 |---------|------|----------|---------|--------------|
-| **auth-service** | 8081 | auth_db | User authentication & authorization | Google OAuth2, JWT tokens, Spring Security |
-| **catalog-service** | 8082 | catalog_db | Service catalog management | Categories with nested services, data seeder |
-| **booking-service** | 8083 | booking_db | Booking/reservation management | CRUD operations, status tracking |
-| **testimonial-service** | 8084 | testimonial_db | Customer reviews & testimonials | Ratings, data seeder |
+| **gateway-service** | 3000 | - | Single client API entry point | Spring Cloud Gateway routes, CORS, `/actuator/health` |
+| **auth-service** | 8081 | auth_db | Customer authentication & profile | Register/login (BCrypt + JWT), `/api/auth/me`, profile, loyalty, account deletion, demo seed |
+| **catalog-service** | 8082 | catalog_db | Service catalog | Service list/detail, categories, demo seed |
+| **booking-service** | 8083 | booking_db | Customer bookings & treatments | Create/cancel/list bookings, upcoming bookings, treatments/invoices, customer snapshots |
+| **testimonial-service** | 8084 | testimonial_db | Customer reviews & testimonials | List/create testimonials |
+| **staff-service** | 8085 | booking_db (shared) | Staff tablet APIs | Device enrollment + PIN unlock, staff RBAC, front-desk queue, manual payments/discounts/refunds, audit log, SSE events, Flyway migrations |
+
+> **Shared database note (v1):** `staff-service` shares `booking_db` with `booking-service` so the front-desk workflow and customer-visible booking status stay in sync. Staff owns its own tables (`staff_accounts`, `devices`, `staff_pins`, `staff_sessions`, `audit_log`, `payments`, `refunds`, `booking_discounts`) and manages the shared `bookings` columns through its Flyway migration `V1__staff_schema.sql`. `booking-service` keeps Hibernate `ddl-auto=update` on the same schema. `staff_db` in `init.sql` is reserved for a future split.
 
 ---
 
-## API Endpoints
+## API Endpoints (via gateway on port 3000)
 
-### auth-service (Port 8081)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/auth/register` | Register a new user |
-| POST | `/auth/login` | Login with email/password, returns JWT token |
-| GET | `/auth/me` | Get current user from Bearer token |
-
-### catalog-service (Port 8082)
+### auth-service
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/catalog/categories` | List all service categories |
-| GET | `/api/catalog/services` | List all services |
-| GET | `/api/catalog/services/{id}` | Get service by ID |
+| POST | `/api/auth/register` | Register a customer account |
+| POST | `/api/auth/login` | Login with email/password, returns customer JWT |
+| POST | `/api/auth/logout` | Logout |
+| GET | `/api/auth/me` | Current customer from Bearer token |
+| GET | `/api/profile` | Customer profile |
+| GET | `/api/loyalty` | Loyalty points, tier, perks, point history |
+| DELETE | `/api/account` | Delete customer account |
 
-### booking-service (Port 8083)
+### catalog-service
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/bookings` | Create a new booking |
-| GET | `/api/bookings` | List all bookings (filter by `?userId=`) |
+| GET | `/api/services` | List salon services |
+| GET | `/api/services/{id}` | Service detail |
+| GET | `/api/catalog/categories` | List service categories |
+| GET | `/api/catalog/services` | List catalog services |
+| GET | `/api/catalog/services/{id}` | Catalog service detail |
+
+### booking-service
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/bookings` | List customer bookings (`?start=YYYY-MM-DD&end=YYYY-MM-DD`) |
+| GET | `/api/bookings/upcoming` | Upcoming bookings |
+| POST | `/api/bookings` | Create a booking (snapshots customer + service data) |
 | DELETE | `/api/bookings/{id}` | Cancel a booking |
+| GET | `/api/treatments` | Completed treatments and invoices |
 
-### testimonial-service (Port 8084)
+### testimonial-service
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/testimonials` | List all testimonials |
-| POST | `/api/testimonials` | Create a new testimonial |
+| GET | `/api/testimonials` | List testimonials |
+| POST | `/api/testimonials` | Create a testimonial |
+
+### staff-service (`/api/staff/*`)
+
+All endpoints require a **staff** Bearer token unless noted otherwise. Customer tokens are rejected with `401`.
+
+#### Auth & session
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/staff/auth/login` | Public | Email/password login (manager setup / admin) |
+| POST | `/api/staff/login` | Device credentials in body | PIN unlock on an enrolled device |
+| POST | `/api/staff/refresh` | Refresh token | Rotate refresh token and issue new access token |
+| POST | `/api/staff/revoke` | Bearer or refresh token | Revoke current session (or `all: true` / `staffId`) |
+| POST | `/api/staff/lock` | Bearer | Auto-lock: revoke session and clear device staff |
+| GET | `/api/staff/me` | Bearer | Current staff, role, device and permissions |
+| GET | `/api/staff/permissions` | Bearer | Role permission matrix |
+
+#### Devices & staff accounts
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| POST | `/api/staff/devices/enroll` | OWNER, MANAGER | Create one-time enrollment token for a tablet |
+| POST | `/api/staff/devices/activate` | Public with token | Exchange enrollment token for one-time `deviceSecret` |
+| POST | `/api/staff/devices/{id}/staff` | Device secret | List active staff for the PIN picker |
+| GET | `/api/staff/devices` | OWNER, MANAGER | List devices |
+| POST | `/api/staff/devices/{id}/revoke` | OWNER, MANAGER | Revoke device and its sessions |
+| GET | `/api/staff/accounts` | OWNER, MANAGER | List staff accounts |
+| GET | `/api/staff/directory` | All (queue:read) | Active staff id/name/role for assignment pickers |
+| POST | `/api/staff/accounts` | OWNER, MANAGER | Create staff account (only OWNER can create OWNER) |
+| PATCH | `/api/staff/accounts/{id}` | OWNER, MANAGER | Update name/role/active |
+| PUT | `/api/staff/accounts/{id}/pin` | OWNER/MANAGER or self + password | Set/reset PIN |
+| DELETE | `/api/staff/accounts/{id}/pin` | OWNER/MANAGER or self | Revoke PIN |
+
+#### Queue & workflow
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/api/staff/queue` | All (stylist read) | Day queue (`?date=YYYY-MM-DD`) with counts and balances |
+| GET | `/api/staff/queue/{id}` | All | Booking detail with payments and discounts |
+| PATCH | `/api/staff/queue/{id}/status` | Front desk/manager/owner; stylist assigned only | Advance staff workflow status |
+| PATCH | `/api/staff/queue/{id}/assign` | OWNER, MANAGER, FRONT_DESK | Assign booking to a staff member |
+
+#### Manual payments (v1: CASH / CARD / UPI)
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/api/staff/queue/{id}/payments` | All | List payments for a booking |
+| POST | `/api/staff/queue/{id}/payments` | OWNER, MANAGER, FRONT_DESK | Record manual payment |
+| POST | `/api/staff/queue/{id}/discounts` | OWNER, MANAGER | Apply discount (reason required) |
+| GET | `/api/staff/payments/{id}/refunds` | All | List refunds for a payment |
+| POST | `/api/staff/payments/{id}/refunds` | OWNER, MANAGER | Record manual refund (reason required) |
+
+#### Audit & realtime
+
+| Method | Path | Roles | Description |
+|--------|------|-------|-------------|
+| GET | `/api/staff/audit` | OWNER, MANAGER | Query audit log (`action`, `staffId`, `deviceId`, `entityType`, `entityId`, `from`, `to`, `limit`) |
+| GET | `/api/staff/events` | Bearer or `?access_token=` | Server-Sent Events: `connected`, `queue.updated`, `payment.recorded`, `payment.refunded`, `device.enrolled`, `device.activated`, `device.revoked`, `device.locked` |
+
+The full staff contract is at [`staff-service/openapi.yaml`](staff-service/openapi.yaml).
+
+---
+
+## Authentication & Token Model
+
+- **Customer tokens** (auth-service): HS256 JWT signed with `JWT_SECRET`, claims include `sub`, `email`, `name`, `typ: "customer"`, 7-day expiry. Accepted by customer services; rejected by `/api/staff/*`.
+- **Staff tokens** (staff-service): HS256 JWT signed with the same `JWT_SECRET` but with `iss: "brillo-api"`, `aud: "brillo-staff"`, `typ: "staff"`, `sid` (session id), `dev` (device id), and `role`. Access token TTL 15 minutes (`STAFF_ACCESS_TTL_SECONDS`), refresh token TTL 12 hours (`STAFF_REFRESH_TTL_SECONDS`), rotated on every refresh. Refresh-token replay revokes the session family (`TOKEN_REUSE`). Customer tokens are rejected on staff endpoints, and staff tokens are rejected on customer endpoints.
+- **Device enrollment:** an OWNER/MANAGER enrolls a device (`POST /api/staff/devices/enroll`, returns one-time enrollment token valid 15 minutes), the tablet activates it (`POST /api/staff/devices/activate`, returns one-time `deviceSecret`), and stores the secret in Keychain (iPad) or Keystore-backed storage (Android). The secret is used for staff-list lookup and PIN login.
+- **PIN lockout:** 5 failed PIN/password attempts lock the account for 5 minutes (`423 Locked` with `retryAfterSeconds` / `lockedUntil`). PINs and passwords are BCrypt-hashed.
 
 ---
 
@@ -169,42 +190,66 @@ graph TB
 
 ```sql
 users
-├── id            BIGINT (PK)
-├── email         VARCHAR
-├── password      VARCHAR
-├── name          VARCHAR
-└── role          VARCHAR
+├── id              TEXT (PK)
+├── name            VARCHAR
+├── email           VARCHAR (unique)
+├── password_hash   VARCHAR
+├── loyalty_points  INTEGER
+├── referral_code   VARCHAR (unique)
+└── created_at      TIMESTAMPTZ
+
+perks, point_history
 ```
 
 ### catalog_db
 
 ```sql
-categories
-├── id            BIGINT (PK)
-├── name          VARCHAR
-├── description   TEXT
-└── image_url     VARCHAR
-
 services
-├── id               BIGINT (PK)
-├── name             VARCHAR
-├── description      TEXT
-├── price            DECIMAL
-├── duration_minutes INT
-├── image_url        VARCHAR
-└── category_id      BIGINT (FK → categories.id)
+├── id             BIGINT (PK)
+├── name           VARCHAR
+├── description    TEXT
+├── price          NUMERIC(10,2)
+├── duration_minutes INTEGER
+├── image_url      VARCHAR
+└── category_id    BIGINT (FK → categories.id)
+
+categories
 ```
 
 ### booking_db
 
+Owned jointly by `booking-service` (Hibernate `ddl-auto=update`) and `staff-service` (Flyway, `ddl-auto=none`):
+
 ```sql
 bookings
-├── id            BIGINT (PK)
-├── user_id       BIGINT (references auth_db users)
-├── service_id    BIGINT (references catalog_db services)
-├── booking_time  TIMESTAMP
-└── status        VARCHAR (CONFIRMED, CANCELLED)
+├── id                  VARCHAR (PK)
+├── customer_id         VARCHAR
+├── customer_name       VARCHAR      -- snapshot from customer JWT `name`
+├── customer_email      VARCHAR      -- snapshot from customer JWT `email`
+├── service_id          BIGINT
+├── service_name        VARCHAR      -- snapshot from catalog
+├── service_description VARCHAR
+├── stylist_name        VARCHAR
+├── price_amount        NUMERIC(10,2)
+├── appointment_date    VARCHAR
+├── appointment_time    VARCHAR
+├── status              VARCHAR      -- customer-visible: UPCOMING / COMPLETED / CANCELLED
+├── staff_status        VARCHAR      -- staff workflow status (see below)
+├── assigned_staff_id   VARCHAR (FK → staff_accounts.id)
+├── checked_in_at       TIMESTAMPTZ
+├── started_at          TIMESTAMPTZ
+├── completed_at        TIMESTAMPTZ
+└── created_at          TIMESTAMPTZ
+
+treatments, invoices, invoice_line_items
+
+-- staff-service tables (Flyway V1__staff_schema.sql)
+staff_accounts, devices, staff_pins, staff_sessions, audit_log,
+payments, refunds, booking_discounts
 ```
+
+Staff workflow statuses (`bookings.staff_status`): `REQUESTED`, `CONFIRMED`, `UPCOMING`, `CHECKED_IN`, `IN_SERVICE`, `COMPLETED`, `CANCELLED`, `NO_SHOW`.
+Customer-visible `bookings.status` stays `UPCOMING` until the booking is `COMPLETED` (→ `COMPLETED`) or `CANCELLED`/`NO_SHOW` (→ `CANCELLED`).
 
 ### testimonial_db
 
@@ -219,67 +264,62 @@ testimonials
 
 ---
 
-## Communication Patterns
+## Running Locally
 
-### Current Architecture
+### Docker Compose (recommended)
 
-- **No inter-service communication** - Services are fully independent
-- **No message queues** - Purely synchronous REST API calls
-- **No service discovery** - Static routing via NGINX Ingress
-- **Frontend orchestration** - Client app calls multiple services independently
-
-### Data Relationships (Logical, Not Enforced)
-
-```
-auth-service.users.id ←──── booking-service.bookings.user_id
-catalog-service.services.id ←── booking-service.bookings.service_id
+```bash
+cd Services
+docker compose up --build
 ```
 
-> **Note:** These foreign key-like references are stored as plain `Long` values and are **not validated** at the code level. A future API gateway or BFF (Backend For Frontend) would orchestrate cross-service data enrichment.
+- Gateway: `http://localhost:3000`
+- Postgres: `localhost:5433` (`brillo` / `brillo_dev_password`)
+- `staff-service` runs Flyway `V1__staff_schema.sql` on `booking_db` at startup and seeds demo staff when `SEED_DEMO_DATA=true`.
+
+### Individual services
+
+Build with JDK 21 (Lombok 1.18.30 is incompatible with newer JDKs):
+
+```bash
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+cd Services/<service>
+mvn spring-boot:run
+```
+
+Local Postgres (for example the `brillo-db` container on port 5433) must have `auth_db`, `catalog_db`, `booking_db`, and `testimonial_db` created. Default connection settings are `DB_HOST=localhost`, `DB_PORT=5433`, `DB_USER=brillo`, `DB_PASSWORD=brillo_dev_password`.
+
+### Demo accounts
+
+- Customer: `anna@example.com` / `demo1234`
+- Staff: `admin@brillo.com` / `admin1234` (OWNER), `manager@brillo.com`, `frontdesk@brillo.com`, `stylist@brillo.com` / `brillo1234`
+- Demo PIN for all seeded staff: `1234`
 
 ---
 
-## Infrastructure Components
+## Testing
 
-| Component | Purpose | Port |
-|-----------|---------|------|
-| **NGINX Ingress** | API Gateway, reverse proxy, routing | 80/443 |
-| **PostgreSQL 15** | Primary relational database | 5432 |
-| **Adminer** | Database management UI | 8080 |
-| **SonarQube** | Static code analysis | - |
-| **JaCoCo** | Code coverage reports | - |
+```bash
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+cd Services/<service>
+mvn test
+```
 
----
-
-## Kubernetes Deployment
-
-- **Container Images:** `ghcr.io/brillo-nail-lounge/<service>:latest`
-- **Volume:** `emptyDir` (dev only - needs PersistentVolumeClaim for production)
-- **Environment Variables:**
-  - `SPRING_DATASOURCE_URL`
-  - `SPRING_DATASOURCE_PASSWORD`
-  - `GOOGLE_CLIENT_ID`
-  - `GOOGLE_CLIENT_SECRET`
+- Each service has Spring Boot integration tests; the `test` profile uses H2 (`staff-service` disables Flyway and uses `ddl-auto=create-drop`).
+- `staff-service` tests cover token isolation, device enrollment/PIN login/refresh rotation/reuse revocation, PIN lockout, RBAC, queue transitions/assignment, manual payments/discounts/refunds, audit, and SSE streaming.
+- CI (`.github/workflows/ci-cd.yml`) runs tests, SonarQube analysis, image builds, and Kubernetes deploys for all six services.
 
 ---
 
-## Architecture Notes
+## Kubernetes
 
-### Strengths
+Manifests live in [`k8s/`](k8s/) — see [`k8s/README.md`](k8s/README.md). Images are built per service from each service's `Dockerfile` and deployed alongside `postgres.yaml` and `ingress.yaml`. NGINX Ingress routes `/api` to `gateway-service`; `gateway-service` routes to the internal service DNS names.
 
-- ✅ Database-per-service pattern (proper microservice isolation)
-- ✅ Each service is independently deployable
-- ✅ API documentation via SpringDoc OpenAPI (Swagger UI)
-- ✅ Docker multi-stage builds for optimized images
+---
 
-### Areas for Improvement
+## Known Gaps / Next Steps
 
-- ⚠️ Mock JWT tokens (not cryptographically signed)
-- ⚠️ Plaintext password storage (needs BCrypt)
-- ⚠️ No caching layer (Redis)
-- ⚠️ No message queue for async processing (Kafka/RabbitMQ)
-- ⚠️ No service discovery (Eureka/Consul)
-- ⚠️ No circuit breaker pattern (Resilience4j)
-- ⚠️ No distributed tracing (Jaeger/Zipkin)
-- ⚠️ Single PostgreSQL instance (separate instances recommended for production)
-- ⚠️ `emptyDir` volumes (no data persistence across pod restarts)
+- `staff-service` shares `booking_db` with `booking-service` in v1; split to `staff_db` once a cross-service sync mechanism exists.
+- Payment provider integration is not included; v1 records CASH/CARD/UPI manually behind the `PaymentProvider` / `ManualPaymentProvider` abstraction.
+- `clients`, notes/formulas, service requests, stations, cash shifts, dashboard, push tokens, and idempotency keys are planned for later phases.
+- Production hardening: replace dev JWT secret, enable HTTPS, set up backups/PITR, and restrict CORS origins.

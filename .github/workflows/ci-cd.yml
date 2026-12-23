@@ -25,6 +25,8 @@ jobs:
           - catalog-service
           - booking-service
           - testimonial-service
+          - staff-service
+          - gateway-service
 
     steps:
       - name: Checkout code
@@ -72,6 +74,8 @@ jobs:
           - catalog-service
           - booking-service
           - testimonial-service
+          - staff-service
+          - gateway-service
 
     steps:
       - name: Checkout code
@@ -125,6 +129,8 @@ jobs:
           - catalog-service
           - booking-service
           - testimonial-service
+          - staff-service
+          - gateway-service
 
     steps:
       - name: Checkout code
@@ -187,7 +193,7 @@ jobs:
       - name: Update image tags in manifests
         run: |
           SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-          for SERVICE in auth-service catalog-service booking-service testimonial-service; do
+          for SERVICE in auth-service catalog-service booking-service testimonial-service staff-service gateway-service; do
             sed -i "s|image: .*${SERVICE}:.*|image: ${{ env.IMAGE_PREFIX }}/${SERVICE}:${SHORT_SHA}|g" k8s/${SERVICE}.yaml
           done
 
@@ -198,12 +204,14 @@ jobs:
           kubectl apply -f k8s/catalog-service.yaml
           kubectl apply -f k8s/booking-service.yaml
           kubectl apply -f k8s/testimonial-service.yaml
+          kubectl apply -f k8s/staff-service.yaml
+          kubectl apply -f k8s/gateway-service.yaml
           kubectl apply -f k8s/ingress.yaml
 
       - name: Verify deployment
         run: |
           echo "Waiting for deployments to roll out..."
-          for SERVICE in auth-service catalog-service booking-service testimonial-service; do
+          for SERVICE in auth-service catalog-service booking-service testimonial-service staff-service gateway-service; do
             kubectl rollout status deployment/${SERVICE} --timeout=120s || true
           done
           echo ""

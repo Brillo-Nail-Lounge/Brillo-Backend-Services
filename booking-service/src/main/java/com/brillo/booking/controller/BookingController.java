@@ -1,45 +1,64 @@
 package com.brillo.booking.controller;
 
-import com.brillo.booking.dto.BookingRequest;
-import com.brillo.booking.entity.Booking;
-import com.brillo.booking.repository.BookingRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import java.util.List;
+import com.brillo.booking.dto.BookingDto;
+import com.brillo.booking.dto.BookingEnvelopeResponse;
+import com.brillo.booking.dto.BookingsResponse;
+import com.brillo.booking.dto.CreateBookingRequest;
+import com.brillo.booking.dto.UpcomingBookingResponse;
+import com.brillo.booking.security.CurrentCustomer;
+import com.brillo.booking.service.BookingService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/bookings")
 public class BookingController {
 
-    @Autowired
-    private BookingRepository bookingRepository;
+    private final BookingService bookingService;
 
-    @PostMapping
-    public ResponseEntity<Booking> createBooking(@RequestBody BookingRequest request) {
-        Booking booking = Booking.builder()
-                .userId(request.getUserId())
-                .serviceId(request.getServiceId())
-                .bookingTime(request.getBookingTime())
-                .status("CONFIRMED")
-                .build();
-        return ResponseEntity.ok(bookingRepository.save(booking));
+    public BookingController(BookingService bookingService) {
+        this.bookingService = bookingService;
+    }
+
+    @GetMapping("/upcoming")
+    public UpcomingBookingResponse upcoming(HttpServletRequest request) {
+        String userId = CurrentCustomer.from(request).userId();
+        return new UpcomingBookingResponse(bookingService.upcoming(userId));
     }
 
     @GetMapping
-    public List<Booking> getBookings(@RequestParam(required = false) Long userId) {
-        if (userId != null) {
-            return bookingRepository.findByUserId(userId);
-        }
-        return bookingRepository.findAll();
+    public BookingsResponse list(
+            @RequestParam(required = false) String start,
+            @RequestParam(required = false) String end,
+            HttpServletRequest request) {
+        String userId = CurrentCustomer.from(request).userId();
+        return new BookingsResponse(bookingService.list(userId, start, end));
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public BookingEnvelopeResponse create(
+            @RequestBody(required = false) CreateBookingRequest body,
+            HttpServletRequest request) {
+        CurrentCustomer customer = CurrentCustomer.from(request);
+        BookingDto booking = bookingService.create(
+                customer.userId(), customer.email(), customer.name(), body);
+        return new BookingEnvelopeResponse(booking);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> cancelBooking(@PathVariable Long id) {
-        if (bookingRepository.existsById(id)) {
-            bookingRepository.deleteById(id);
-            return ResponseEntity.ok("Booking cancelled");
-        }
-        return ResponseEntity.notFound().build();
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@PathVariable String id, HttpServletRequest request) {
+        String userId = CurrentCustomer.from(request).userId();
+        bookingService.cancel(userId, id);
     }
 }

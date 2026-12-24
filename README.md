@@ -62,7 +62,7 @@ In Kubernetes, NGINX Ingress sends `/api/*` to `gateway-service`, which fans out
 | Service | Port | Database | Purpose | Key Features |
 |---------|------|----------|---------|--------------|
 | **gateway-service** | 3000 | - | Single client API entry point | Spring Cloud Gateway routes, CORS, `/actuator/health` |
-| **auth-service** | 8081 | auth_db | Customer authentication & profile | Register/login (BCrypt + JWT), Google & Apple social sign-in, `/api/auth/me`, profile, loyalty, account deletion, demo seed |
+| **auth-service** | 8081 | auth_db | Customer authentication & profile | Register/login (BCrypt + JWT), Google (Android) & Apple (iOS) social sign-in, `/api/auth/me`, profile, loyalty, account deletion, demo seed |
 | **catalog-service** | 8082 | catalog_db | Service catalog | Service list/detail, categories, demo seed |
 | **booking-service** | 8083 | booking_db | Customer bookings & treatments | Create/cancel/list bookings, upcoming bookings, treatments/invoices, customer snapshots |
 | **testimonial-service** | 8084 | testimonial_db | Customer reviews & testimonials | List/create testimonials |
@@ -80,9 +80,9 @@ In Kubernetes, NGINX Ingress sends `/api/*` to `gateway-service`, which fans out
 |--------|------|-------------|
 | POST | `/api/auth/register` | Register a customer account |
 | POST | `/api/auth/login` | Login with email/password, returns customer JWT |
-| POST | `/api/auth/oauth/google` | Sign in with Google using a verified ID token (`{ idToken, nonce? }`) |
-| POST | `/api/auth/oauth/apple` | Sign in with Apple using an ID token (`{ idToken, nonce?, name? }`) or an Android web handoff (`{ handoffCode, nonce }`) |
-| POST | `/api/auth/oauth/apple/callback` | Apple `form_post` callback for the Android web flow; redirects to the app deep link with a single-use `code` |
+| POST | `/api/auth/oauth/google` | Sign in with Google using a verified ID token (`{ idToken, nonce? }`); used by the Android app |
+| POST | `/api/auth/oauth/apple` | Sign in with Apple using a native ID token (`{ idToken, nonce?, name? }`); used by the iOS app. Also redeems optional web handoff codes (`{ handoffCode, nonce }`) |
+| POST | `/api/auth/oauth/apple/callback` | Apple `form_post` callback for the optional web handoff flow; redirects to the app deep link with a single-use `code` |
 | POST | `/api/auth/logout` | Logout |
 | GET | `/api/auth/me` | Current customer from Bearer token |
 | GET | `/api/profile` | Customer profile |
@@ -187,10 +187,11 @@ The full staff contract is at [`staff-service/openapi.yaml`](staff-service/opena
 
 ### Social sign-in
 
+- Client usage is platform-specific: **Brillo-Android** supports Google sign-in only, and **Brillo-iOS** supports Sign in with Apple only. The backend keeps both provider endpoints available for their respective apps.
 - `POST /api/auth/oauth/{provider}` (`provider` = `google` or `apple`) accepts a JSON body and returns the same `{ token, user }` response as password login. Google accepts `{ idToken, nonce? }`; native Apple accepts `{ idToken, nonce?, name? }`, where the client sends the raw nonce (its SHA-256 hash is in the token's `nonce` claim) and optional display name.
 - ID tokens are verified server-side against the provider JWKS (issuer, expiry, configured audiences, and nonce when supplied) before an account is linked or created.
 - Accounts are linked by `(provider, subject)` in `oauth_accounts`, then by verified email to an existing customer. New accounts receive the 100-point welcome bonus. Account deletion also removes the customer's linked `oauth_accounts` rows.
-- Android Apple web flow: the app opens Apple's authorize URL in Chrome Custom Tabs (`response_type=code id_token`, `response_mode=form_post`) with a hashed nonce in the URL and the raw nonce kept in the app. Apple posts the result to `POST /api/auth/oauth/apple/callback`; the backend stores the ID token in `oauth_handoffs` with a 5-minute TTL and redirects to `APPLE_APP_CALLBACK_URI?code=...&state=...`. The app redeems the code with `POST /api/auth/oauth/apple` (`{ handoffCode, nonce }`). Handoffs are consumed in their own transaction so a failed token verification cannot make a code reusable.
+- Optional Apple web handoff: the backend also supports a browser-based Apple flow (`response_type=code id_token`, `response_mode=form_post`) with a hashed nonce in the authorize URL and the raw nonce kept by the client. Apple posts the result to `POST /api/auth/oauth/apple/callback`; the backend stores the ID token in `oauth_handoffs` with a 5-minute TTL and redirects to `APPLE_APP_CALLBACK_URI?code=...&state=...`. The client redeems the code with `POST /api/auth/oauth/apple` (`{ handoffCode, nonce }`). Handoffs are consumed in their own transaction so a failed token verification cannot make a code reusable. The current Android and iOS apps use native platform flows and do not call this endpoint.
 
 ---
 
@@ -322,9 +323,9 @@ Local Postgres (for example the `brillo-db` container on port 5433) must have `a
 
 | Variable | Description |
 |----------|-------------|
-| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated Google OAuth client IDs accepted as token audiences (Android web client and iOS client IDs used by the apps). |
-| `APPLE_CLIENT_IDS` | Comma-separated Apple audiences accepted as token audiences (iOS bundle ID and Android Apple Service ID). |
-| `APPLE_APP_CALLBACK_URI` | Deep link that `/api/auth/oauth/apple/callback` redirects to after an Android Apple web sign-in. Default: `com.naillounge.brillocolor://oauth/apple/callback`. |
+| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated Google OAuth client IDs accepted as token audiences (the Android app's web client ID). |
+| `APPLE_CLIENT_IDS` | Comma-separated Apple audiences accepted as token audiences (the iOS bundle ID, plus an optional web Service ID if using the web handoff flow). |
+| `APPLE_APP_CALLBACK_URI` | Deep link that `/api/auth/oauth/apple/callback` redirects to after an optional Apple web handoff. Default: `com.naillounge.brillocolor://oauth/apple/callback`. |
 
 If a provider's client IDs are empty, that provider's endpoint returns `503` with a "not configured yet" message while email/password authentication keeps working. Placeholder values are wired in `auth-service/src/main/resources/application.properties`, `docker-compose.yml`, and `k8s/auth-service.yaml`.
 

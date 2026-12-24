@@ -28,6 +28,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-brillo_dev_password}
       JWT_SECRET: ${JWT_SECRET:-brillo-local-dev-jwt-secret-change-me}
       SEED_DEMO_DATA: "true"
+      GOOGLE_OAUTH_CLIENT_IDS: ${GOOGLE_OAUTH_CLIENT_IDS:-}
+      APPLE_CLIENT_IDS: ${APPLE_CLIENT_IDS:-}
+      APPLE_APP_CALLBACK_URI: ${APPLE_APP_CALLBACK_URI:-com.naillounge.brillocolor://oauth/apple/callback}
     depends_on:
       postgres:
         condition: service_healthy

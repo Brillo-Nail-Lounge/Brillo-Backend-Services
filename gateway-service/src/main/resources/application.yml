@@ -1,0 +1,56 @@
+server:
+  port: 3000
+
+spring:
+  application:
+    name: gateway-service
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origin-patterns: "*"
+            allowed-methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+            allowed-headers: "*"
+            exposed-headers: "*"
+            max-age: 3600
+      routes:
+        - id: auth-service
+          uri: ${brillo.routes.auth}
+          predicates:
+            - Path=/api/auth/**,/api/profile,/api/loyalty,/api/account
+        - id: catalog-service
+          uri: ${brillo.routes.catalog}
+          predicates:
+            - Path=/api/services/**,/api/catalog/**
+        - id: booking-service
+          uri: ${brillo.routes.booking}
+          predicates:
+            - Path=/api/bookings/**,/api/treatments/**
+        - id: testimonial-service
+          uri: ${brillo.routes.testimonial}
+          predicates:
+            - Path=/api/testimonials/**
+        - id: staff-service
+          uri: ${brillo.routes.staff}
+          predicates:
+            - Path=/api/staff/**
+
+# Downstream service locations. Docker Compose and Kubernetes override these
+# with container/service DNS names.
+brillo:
+  routes:
+    auth: ${AUTH_SERVICE_URL:http://localhost:8081}
+    catalog: ${CATALOG_SERVICE_URL:http://localhost:8082}
+    booking: ${BOOKING_SERVICE_URL:http://localhost:8083}
+    testimonial: ${TESTIMONIAL_SERVICE_URL:http://localhost:8084}
+    staff: ${STAFF_SERVICE_URL:http://localhost:8085}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never

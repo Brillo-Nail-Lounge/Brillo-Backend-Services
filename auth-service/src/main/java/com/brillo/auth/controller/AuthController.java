@@ -1,60 +1,55 @@
 package com.brillo.auth.controller;
 
-import com.brillo.auth.dto.AuthRequest;
+import com.brillo.auth.dto.AuthResponse;
+import com.brillo.auth.dto.AuthUserDto;
+import com.brillo.auth.dto.LoginRequest;
+import com.brillo.auth.dto.MeResponse;
+import com.brillo.auth.dto.RegisterRequest;
 import com.brillo.auth.entity.User;
-import com.brillo.auth.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import com.brillo.auth.security.CurrentUser;
+import com.brillo.auth.service.AuthService;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 @RestController
-@RequestMapping("/auth")
+@RequestMapping("/api/auth")
 public class AuthController {
 
-    @Autowired
-    private UserRepository userRepository;
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody AuthRequest request) {
-        if (userRepository.findByEmail(request.getEmail()).isPresent()) {
-            return ResponseEntity.badRequest().body("Email already exists");
-        }
-        User user = User.builder()
-                .email(request.getEmail())
-                .password(request.getPassword()) // NOTE: Hash this in production
-                .name(request.getName())
-                .role("USER")
-                .build();
-        userRepository.save(user);
-        return ResponseEntity.ok("User registered successfully");
+    @ResponseStatus(HttpStatus.CREATED)
+    public AuthResponse register(@RequestBody(required = false) RegisterRequest request) {
+        AuthService.AuthSession session = authService.register(request);
+        return new AuthResponse(session.token(), AuthUserDto.from(session.user()));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody AuthRequest request) {
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
-        if (userOpt.isPresent() && userOpt.get().getPassword().equals(request.getPassword())) {
-            // Generate mock token
-            Map<String, String> token = new HashMap<>();
-            token.put("token", "mock-jwt-token-for-" + userOpt.get().getId());
-            token.put("userId", String.valueOf(userOpt.get().getId()));
-            token.put("name", userOpt.get().getName());
-            return ResponseEntity.ok(token);
-        }
-        return ResponseEntity.status(401).body("Invalid credentials");
+    public AuthResponse login(@RequestBody(required = false) LoginRequest request) {
+        AuthService.AuthSession session = authService.login(request);
+        return new AuthResponse(session.token(), AuthUserDto.from(session.user()));
+    }
+
+    @PostMapping("/logout")
+    public Map<String, Object> logout() {
+        return Map.of("ok", true);
     }
 
     @GetMapping("/me")
-    public ResponseEntity<?> getCurrentUser(@RequestHeader(value = "Authorization", required = false) String token) {
-        // Mock validation
-        if (token == null || !token.startsWith("Bearer mock-jwt-token-")) {
-            return ResponseEntity.status(401).body("Unauthorized");
-        }
-        // In real app, parse token. Here we mock returning the admin user or first user
-        // found.
-        return ResponseEntity.ok(userRepository.findAll().stream().findFirst().orElse(null));
+    public MeResponse me(Authentication authentication) {
+        User user = authService.requireUser(CurrentUser.userId(authentication));
+        return new MeResponse(AuthUserDto.from(user));
     }
 }

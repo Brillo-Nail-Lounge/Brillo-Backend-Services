@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: testimonial-service
-          image: ghcr.io/brillo-nail-lounge/testimonial-service:latest
+          image: docker.io/library/testimonial-service:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8084

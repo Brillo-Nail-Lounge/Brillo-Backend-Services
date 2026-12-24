@@ -1,0 +1,1035 @@
+openapi: 3.0.3
+info:
+  title: Brillo Staff API
+  version: 1.0.0
+  description: |
+    Staff-facing endpoints for the Brillo Staff Android tablet and iPad apps.
+    All `/api/staff/*` endpoints except password login, PIN login, token
+    refresh, token revoke and device activation require a staff bearer token.
+    Customer tokens are rejected. Manual payments (cash/card/UPI) are recorded
+    directly; no payment provider is integrated in v1.
+servers:
+  - url: http://localhost:3000
+    description: Local development
+tags:
+  - name: Auth
+  - name: Devices
+  - name: Staff
+  - name: Queue
+  - name: Payments
+  - name: Audit
+  - name: Realtime
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/staff/auth/login:
+    post:
+      tags: [Auth]
+      summary: Staff email + password login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordLoginRequest'
+      responses:
+        '200':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /api/staff/login:
+    post:
+      tags: [Auth]
+      summary: Fast PIN unlock on an enrolled device
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinLoginRequest'
+      responses:
+        '200':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinLoginResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /api/staff/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token and issue a new access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Rotated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/staff/revoke:
+    post:
+      tags: [Auth]
+      summary: Revoke a session (by access token or refresh token)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  description: Revoke the session owning this refresh token.
+                all:
+                  type: boolean
+                  description: Revoke all sessions for the current staff (or staffId with staff:manage).
+                staffId:
+                  type: string
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  revokedSessions: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/staff/lock:
+    post:
+      tags: [Auth]
+      summary: Auto-lock the device (revokes current session and clears device staff)
+      responses:
+        '200':
+          description: Locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/staff/me:
+    get:
+      tags: [Auth]
+      summary: Current staff profile, device and permissions
+      responses:
+        '200':
+          description: Current staff
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/staff/permissions:
+    get:
+      tags: [Auth]
+      summary: Role permission matrix
+      responses:
+        '200':
+          description: Permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionsResponse'
+
+  /api/staff/devices/enroll:
+    post:
+      tags: [Devices]
+      summary: Create a one-time device enrollment token (OWNER, MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string, maxLength: 80 }
+                type: { $ref: '#/components/schemas/DeviceType' }
+      responses:
+        '201':
+          description: Device pending activation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/staff/devices/activate:
+    post:
+      tags: [Devices]
+      summary: Exchange an enrollment token for a device credential
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enrollmentToken]
+              properties:
+                enrollmentToken: { type: string }
+      responses:
+        '200':
+          description: Device activated (deviceSecret is shown once)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivationResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/staff/devices/{id}/staff:
+    post:
+      tags: [Devices]
+      summary: List active staff for the PIN screen (device credential required)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceSecret]
+              properties:
+                deviceSecret: { type: string }
+      responses:
+        '200':
+          description: Staff list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceStaffResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/staff/devices:
+    get:
+      tags: [Devices]
+      summary: List devices (OWNER, MANAGER)
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: '#/components/schemas/Device' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/staff/devices/{id}/revoke:
+    post:
+      tags: [Devices]
+      summary: Revoke a device and all of its sessions (OWNER, MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Device revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device: { $ref: '#/components/schemas/Device' }
+                  revokedSessions: { type: integer }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/staff/directory:
+    get:
+      tags: [Staff]
+      summary: List active staff for assignment pickers (any staff with queue:read)
+      description: Returns only id, name and role for active staff accounts.
+      responses:
+        '200':
+          description: Active staff directory
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staff:
+                    type: array
+                    items: { $ref: '#/components/schemas/StaffDirectoryEntry' }
+
+  /api/staff/accounts:
+    get:
+      tags: [Staff]
+      summary: List staff accounts (OWNER, MANAGER)
+      responses:
+        '200':
+          description: Staff accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accounts:
+                    type: array
+                    items: { $ref: '#/components/schemas/StaffAccount' }
+    post:
+      tags: [Staff]
+      summary: Create a staff account (OWNER, MANAGER; only OWNER can create OWNER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffAccountRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staff: { $ref: '#/components/schemas/StaffAccount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/staff/accounts/{id}:
+    patch:
+      tags: [Staff]
+      summary: Update a staff account (OWNER, MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                role: { $ref: '#/components/schemas/Role' }
+                isActive: { type: boolean }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staff: { $ref: '#/components/schemas/StaffAccount' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/staff/accounts/{id}/pin:
+    put:
+      tags: [Staff]
+      summary: Set or reset a staff PIN (managers/owners, or self with currentPassword)
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pin]
+              properties:
+                pin:
+                  type: string
+                  pattern: '^\d{4,6}$'
+                currentPassword:
+                  type: string
+                  description: Required when a non-manager changes their own PIN.
+      responses:
+        '200':
+          description: PIN updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Staff]
+      summary: Revoke a staff PIN
+      parameters:
+        - $ref: '#/components/parameters/StaffId'
+      responses:
+        '200':
+          description: PIN revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  revokedPins: { type: integer }
+
+  /api/staff/queue:
+    get:
+      tags: [Queue]
+      summary: Day queue for the front desk
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+          description: Defaults to the database current date.
+      responses:
+        '200':
+          description: Queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/staff/queue/{id}:
+    get:
+      tags: [Queue]
+      summary: Queue booking detail with payments and discounts
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Booking detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking: { $ref: '#/components/schemas/QueueBooking' }
+                  payments:
+                    type: array
+                    items: { $ref: '#/components/schemas/Payment' }
+                  discounts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Discount' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/staff/queue/{id}/status:
+    patch:
+      tags: [Queue]
+      summary: Advance the staff workflow status
+      description: |
+        Allowed transitions: REQUESTED/UPCOMING → CONFIRMED, CHECKED_IN,
+        CANCELLED, NO_SHOW; CONFIRMED → CHECKED_IN, CANCELLED, NO_SHOW;
+        CHECKED_IN → IN_SERVICE, CANCELLED, NO_SHOW; IN_SERVICE → COMPLETED.
+        STYLIST users can only move their assigned bookings from CHECKED_IN to
+        IN_SERVICE and IN_SERVICE to COMPLETED. Customer-visible booking status
+        stays UPCOMING until COMPLETED/CANCELLED/NO_SHOW.
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/WorkflowStatus' }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Updated booking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking: { $ref: '#/components/schemas/QueueBooking' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/staff/queue/{id}/assign:
+    patch:
+      tags: [Queue]
+      summary: Assign a booking to a staff member (OWNER, MANAGER, FRONT_DESK)
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [staffId]
+              properties:
+                staffId: { type: string }
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking:
+                    type: object
+                    properties:
+                      id: { type: string }
+                      assignedStaffId: { type: string }
+                      assignedStaffName: { type: string }
+
+  /api/staff/queue/{id}/payments:
+    get:
+      tags: [Payments]
+      summary: List payments for a booking
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Payments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payments:
+                    type: array
+                    items: { $ref: '#/components/schemas/Payment' }
+    post:
+      tags: [Payments]
+      summary: Record a manual payment (OWNER, MANAGER, FRONT_DESK)
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, mode]
+              properties:
+                amount: { type: number, exclusiveMinimum: true, minimum: 0 }
+                mode: { $ref: '#/components/schemas/PaymentMode' }
+                reference: { type: string, maxLength: 120 }
+      responses:
+        '201':
+          description: Payment recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment: { $ref: '#/components/schemas/Payment' }
+                  booking: { $ref: '#/components/schemas/BookingBalance' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/staff/queue/{id}/discounts:
+    post:
+      tags: [Payments]
+      summary: Apply a discount (OWNER, MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, reason]
+              properties:
+                amount: { type: number, exclusiveMinimum: true, minimum: 0 }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '201':
+          description: Discount applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  discount: { $ref: '#/components/schemas/Discount' }
+
+  /api/staff/payments/{id}/refunds:
+    get:
+      tags: [Payments]
+      summary: List refunds for a payment
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: Refunds
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refunds:
+                    type: array
+                    items: { $ref: '#/components/schemas/Refund' }
+    post:
+      tags: [Payments]
+      summary: Record a manual refund (OWNER, MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, reason]
+              properties:
+                amount: { type: number, exclusiveMinimum: true, minimum: 0 }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '201':
+          description: Refund recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refund: { $ref: '#/components/schemas/Refund' }
+                  payment:
+                    type: object
+                    properties:
+                      id: { type: string }
+                      status: { type: string, enum: [RECORDED, PARTIALLY_REFUNDED, REFUNDED] }
+
+  /api/staff/audit:
+    get:
+      tags: [Audit]
+      summary: Query the audit log (OWNER, MANAGER)
+      parameters:
+        - name: action
+          in: query
+          schema: { type: string }
+          description: Prefix match (e.g. `refund.` or `booking.status_changed`).
+        - name: staffId
+          in: query
+          schema: { type: string }
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: entityType
+          in: query
+          schema: { type: string }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntry' }
+
+  /api/staff/events:
+    get:
+      tags: [Realtime]
+      summary: Server-Sent Events stream for queue, payment and device updates
+      description: |
+        Connect with `Authorization: Bearer <token>` or `?access_token=<token>`.
+        Events: `connected`, `queue.updated`, `payment.recorded`,
+        `payment.refunded`, `device.enrolled`, `device.activated`,
+        `device.revoked`, `device.locked`.
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    DeviceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    StaffId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    BookingId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    PaymentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or invalid staff session
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Role does not have permission
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Invalid state transition or overpayment
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Locked:
+      description: Account temporarily locked after failed attempts
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                properties:
+                  retryAfterSeconds: { type: integer }
+                  lockedUntil: { type: string, format: date-time }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        remainingAttempts: { type: integer }
+        retryAfterSeconds: { type: integer }
+        balance: { type: number }
+        refundable: { type: number }
+
+    OkResponse:
+      type: object
+      properties:
+        ok: { type: boolean }
+
+    Role:
+      type: string
+      enum: [OWNER, MANAGER, FRONT_DESK, STYLIST]
+
+    DeviceType:
+      type: string
+      enum: [ANDROID_TABLET, IPAD, WEB]
+
+    PaymentMode:
+      type: string
+      enum: [CASH, CARD, UPI]
+
+    WorkflowStatus:
+      type: string
+      enum:
+        - REQUESTED
+        - CONFIRMED
+        - UPCOMING
+        - CHECKED_IN
+        - IN_SERVICE
+        - COMPLETED
+        - CANCELLED
+        - NO_SHOW
+
+    Staff:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+
+    StaffDirectoryEntry:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+
+    StaffAccount:
+      allOf:
+        - $ref: '#/components/schemas/Staff'
+        - type: object
+          properties:
+            isActive: { type: boolean }
+            lastLoginAt: { type: string, format: date-time, nullable: true }
+            hasPin: { type: boolean }
+            createdAt: { type: string, format: date-time }
+
+    PasswordLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    PinLoginRequest:
+      type: object
+      required: [deviceId, deviceSecret, staffId, pin]
+      properties:
+        deviceId: { type: string }
+        deviceSecret: { type: string }
+        staffId: { type: string }
+        pin: { type: string, pattern: '^\d{4,6}$' }
+
+    TokenResponse:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn, staff]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn:
+          type: integer
+          description: Access token lifetime in seconds.
+        refreshTokenExpiresAt: { type: string, format: date-time }
+        staff: { $ref: '#/components/schemas/Staff' }
+
+    PinLoginResponse:
+      allOf:
+        - $ref: '#/components/schemas/TokenResponse'
+        - type: object
+          properties:
+            device: { $ref: '#/components/schemas/Device' }
+
+    Device:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/DeviceType' }
+        status:
+          type: string
+          enum: [PENDING, ENROLLED, ONLINE, OFFLINE, REVOKED]
+        currentStaffId: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true }
+        activatedAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        enrollmentExpiresAt: { type: string, format: date-time, nullable: true }
+
+    EnrollmentResponse:
+      type: object
+      properties:
+        device: { $ref: '#/components/schemas/Device' }
+        enrollmentToken:
+          type: string
+          description: Shown once; expires after DEVICE_ENROLLMENT_TTL_SECONDS.
+        expiresAt: { type: string, format: date-time }
+
+    ActivationResponse:
+      type: object
+      properties:
+        device: { $ref: '#/components/schemas/Device' }
+        deviceSecret:
+          type: string
+          description: Shown once; store in the device's secure storage.
+
+    DeviceStaffResponse:
+      type: object
+      properties:
+        device:
+          type: object
+          properties:
+            id: { type: string }
+            name: { type: string }
+            type: { $ref: '#/components/schemas/DeviceType' }
+        staff:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              role: { $ref: '#/components/schemas/Role' }
+              hasPin: { type: boolean }
+
+    MeResponse:
+      type: object
+      properties:
+        staff: { $ref: '#/components/schemas/StaffAccount' }
+        deviceId: { type: string, nullable: true }
+        permissions:
+          type: array
+          items: { type: string }
+
+    PermissionsResponse:
+      type: object
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+        permissions:
+          type: array
+          items: { type: string }
+        matrix:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+
+    CreateStaffAccountRequest:
+      type: object
+      required: [name, email, password, role]
+      properties:
+        name: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        role: { $ref: '#/components/schemas/Role' }
+        pin: { type: string, pattern: '^\d{4,6}$' }
+
+    QueueBooking:
+      type: object
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        customerName: { type: string }
+        customerEmail: { type: string }
+        serviceId: { type: string }
+        serviceName: { type: string }
+        stylistName: { type: string }
+        date: { type: string, format: date }
+        time: { type: string }
+        status:
+          allOf:
+            - $ref: '#/components/schemas/WorkflowStatus'
+          description: Staff workflow status.
+        customerStatus:
+          type: string
+          enum: [UPCOMING, COMPLETED, CANCELLED]
+        assignedStaffId: { type: string, nullable: true }
+        assignedStaffName: { type: string, nullable: true }
+        price: { type: number }
+        discount: { type: number }
+        total: { type: number }
+        paid: { type: number }
+        balance: { type: number }
+        checkedInAt: { type: string, format: date-time, nullable: true }
+        startedAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    QueueResponse:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        counts:
+          type: object
+          additionalProperties: { type: integer }
+        bookings:
+          type: array
+          items: { $ref: '#/components/schemas/QueueBooking' }
+
+    Payment:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        amount: { type: number }
+        refunded: { type: number }
+        mode: { $ref: '#/components/schemas/PaymentMode' }
+        reference: { type: string, nullable: true }
+        status:
+          type: string
+          enum: [RECORDED, PARTIALLY_REFUNDED, REFUNDED]
+        recordedBy: { type: string }
+        deviceId: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    BookingBalance:
+      type: object
+      properties:
+        id: { type: string }
+        total: { type: number }
+        paid: { type: number }
+        balance: { type: number }
+
+    Discount:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        amount: { type: number }
+        reason: { type: string }
+        appliedBy: { type: string }
+        appliedByName: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    Refund:
+      type: object
+      properties:
+        id: { type: string }
+        paymentId: { type: string }
+        amount: { type: number }
+        reason: { type: string }
+        status: { type: string, enum: [COMPLETED, REJECTED] }
+        requestedBy: { type: string }
+        approvedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: string }
+        staffId: { type: string, nullable: true }
+        staffName: { type: string, nullable: true }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, nullable: true }
+        details:
+          type: object
+          additionalProperties: true
+        ipAddress: { type: string, nullable: true }
+        userAgent: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }

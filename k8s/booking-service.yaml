@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: booking-service
-          image: ghcr.io/brillo-nail-lounge/booking-service:latest
+          image: docker.io/library/booking-service:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8083
@@ -23,6 +23,10 @@ spec:
               value: jdbc:postgresql://postgres:5432/booking_db
             - name: SPRING_DATASOURCE_PASSWORD
               value: password
+            - name: JWT_SECRET
+              value: brillo-local-dev-jwt-secret-change-me
+            - name: CATALOG_SERVICE_URL
+              value: http://catalog-service:80
 ---
 apiVersion: v1
 kind: Service

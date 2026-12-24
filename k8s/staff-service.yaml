@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: staff-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: staff-service
+  template:
+    metadata:
+      labels:
+        app: staff-service
+    spec:
+      containers:
+        - name: staff-service
+          image: docker.io/library/staff-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8085
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/booking_db
+            - name: SPRING_DATASOURCE_PASSWORD
+              value: password
+            - name: JWT_SECRET
+              value: brillo-local-dev-jwt-secret-change-me
+            - name: SEED_DEMO_DATA
+              value: "true"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: staff-service
+spec:
+  selector:
+    app: staff-service
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8085

@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: ghcr.io/brillo-nail-lounge/auth-service:latest
+          image: docker.io/library/auth-service:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8081
@@ -23,6 +23,8 @@ spec:
               value: jdbc:postgresql://postgres:5432/auth_db
             - name: SPRING_DATASOURCE_PASSWORD
               value: password
+            - name: JWT_SECRET
+              value: brillo-local-dev-jwt-secret-change-me
 ---
 apiVersion: v1
 kind: Service

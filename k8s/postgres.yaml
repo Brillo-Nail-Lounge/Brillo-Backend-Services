@@ -9,6 +9,7 @@ data:
     CREATE DATABASE catalog_db;
     CREATE DATABASE booking_db;
     CREATE DATABASE testimonial_db;
+    CREATE DATABASE staff_db;
 ---
 apiVersion: v1
 kind: Service

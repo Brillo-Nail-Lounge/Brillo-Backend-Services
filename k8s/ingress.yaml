@@ -2,37 +2,43 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: brillo-ingress
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
 spec:
+  ingressClassName: nginx
   rules:
-    - http:
-        paths:
-          - path: /auth
-            pathType: Prefix
-            backend:
-              service:
-                name: auth-service
-                port:
-                  number: 80
-          - path: /catalog
-            pathType: Prefix
-            backend:
-              service:
-                name: catalog-service
-                port:
-                  number: 80
-          - path: /bookings
-            pathType: Prefix
-            backend:
-              service:
-                name: booking-service
-                port:
-                  number: 80
-          - path: /testimonials
-            pathType: Prefix
-            backend:
-              service:
-                name: testimonial-service
-                port:
-                  number: 80
+  - http:
+      paths:
+      - path: /auth
+        pathType: Prefix
+        backend:
+          service:
+            name: auth-service
+            port:
+              number: 80
+      - path: /api/catalog
+        pathType: Prefix
+        backend:
+          service:
+            name: catalog-service
+            port:
+              number: 80
+      - path: /api/bookings
+        pathType: Prefix
+        backend:
+          service:
+            name: booking-service
+            port:
+              number: 80
+      - path: /api/testimonials
+        pathType: Prefix
+        backend:
+          service:
+            name: testimonial-service
+            port:
+              number: 80
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: gateway-service
+            port:
+              number: 80

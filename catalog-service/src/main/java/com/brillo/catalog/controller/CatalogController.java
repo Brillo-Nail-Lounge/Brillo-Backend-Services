@@ -32,6 +32,7 @@ public class CatalogController {
     @GetMapping("/services/{id}")
     public ResponseEntity<ServiceItem> getServiceById(@PathVariable Long id) {
         return serviceItemRepository.findById(id)
+                .filter(item -> !Boolean.FALSE.equals(item.getAvailable()))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }

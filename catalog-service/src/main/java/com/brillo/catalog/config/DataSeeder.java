@@ -1,9 +1,15 @@
 package com.brillo.catalog.config;
 
+import com.brillo.catalog.entity.CatalogMeta;
+import com.brillo.catalog.entity.CatalogOffer;
 import com.brillo.catalog.entity.Category;
 import com.brillo.catalog.entity.ServiceItem;
+import com.brillo.catalog.entity.StudioProfile;
+import com.brillo.catalog.repository.CatalogMetaRepository;
+import com.brillo.catalog.repository.CatalogOfferRepository;
 import com.brillo.catalog.repository.CategoryRepository;
 import com.brillo.catalog.repository.ServiceItemRepository;
+import com.brillo.catalog.repository.StudioProfileRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,44 +20,112 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Seeds the Luxe Prism Studio brochure catalog: every bookable variant is a
- * MAIN row grouped by groupKey, and included/paid products are ADD_ON rows.
- * Existing legacy seed data is cleared automatically so the local databases
- * pick up the brochure menu without manual SQL.
+ * Seeds the Luxe Prism Studio brochure catalog once: every bookable variant is
+ * a MAIN row grouped by groupKey, included/paid products are ADD_ON rows, and
+ * offers/studio live in their own editable tables. A catalog_meta marker
+ * prevents seeding from overwriting owner-managed changes after restarts.
  */
 @Configuration
 public class DataSeeder {
 
     private static final String STYLIST = "Smriti Bhaskaram";
-    private static final int EXPECTED_ITEM_COUNT = 85;
-    private static final List<String> CATEGORY_KEYS = List.of(
-            "makeup", "nail-extensions", "nail-art", "hair", "saree");
+    private static final String SEEDED_KEY = "brochure-catalog";
+    private static final String SEEDED_VALUE = "v1";
 
     @Bean
     CommandLineRunner initDatabase(
             CategoryRepository categoryRepository,
-            ServiceItemRepository serviceItemRepository) {
+            ServiceItemRepository serviceItemRepository,
+            CatalogOfferRepository offerRepository,
+            StudioProfileRepository studioRepository,
+            CatalogMetaRepository metaRepository) {
         return args -> {
-            List<Category> existingCategories = categoryRepository.findAll();
-            boolean hasAllCategories = existingCategories.stream()
-                    .map(Category::getCategoryKey)
-                    .filter(key -> key != null)
-                    .distinct()
-                    .count() == CATEGORY_KEYS.size();
-            boolean hasBrochureItems = serviceItemRepository.count() >= EXPECTED_ITEM_COUNT;
-
-            if (hasAllCategories && hasBrochureItems) {
+            if (metaRepository.existsById(SEEDED_KEY)) {
                 return;
             }
 
-            serviceItemRepository.deleteAllInBatch();
-            categoryRepository.deleteAllInBatch();
+            boolean hasCategories = categoryRepository.count() > 0;
+            boolean hasItems = serviceItemRepository.count() > 0;
 
-            SeedBuilder seed = new SeedBuilder();
-            seed.brochure();
-            categoryRepository.saveAll(seed.categories.values());
-            serviceItemRepository.saveAll(seed.items);
+            // Fresh database: insert the full brochure catalog. Existing
+            // pre-admin databases already hold these rows, so keep them intact
+            // and only backfill the newly added offers and studio tables.
+            if (!hasCategories && !hasItems) {
+                SeedBuilder seed = new SeedBuilder();
+                seed.brochure();
+                categoryRepository.saveAll(seed.categories.values());
+                serviceItemRepository.saveAll(seed.items);
+            }
+
+            if (offerRepository.count() == 0) {
+                seedOffers(offerRepository);
+            }
+            if (studioRepository.count() == 0) {
+                seedStudio(studioRepository);
+            }
+            metaRepository.save(CatalogMeta.builder()
+                    .metaKey(SEEDED_KEY)
+                    .metaValue(SEEDED_VALUE)
+                    .build());
         };
+    }
+
+    private static void seedOffers(CatalogOfferRepository offerRepository) {
+        offerRepository.saveAll(List.of(
+                CatalogOffer.builder()
+                        .badge("5% OFF")
+                        .title("First Booking")
+                        .description("Get 5% off your first booking on any single main service over ₹2,000.")
+                        .discountPercent(5.0)
+                        .minServices(1)
+                        .minOrderAmount(2000.0)
+                        .firstBookingOnly(true)
+                        .categoryKeys("")
+                        .active(true)
+                        .sortOrder(1)
+                        .build(),
+                CatalogOffer.builder()
+                        .badge("5% OFF")
+                        .title("Two-Service Combo")
+                        .description("Get 5% off any two main service combo on the final price. Add-ons not included.")
+                        .discountPercent(5.0)
+                        .minServices(2)
+                        .minOrderAmount(0.0)
+                        .firstBookingOnly(false)
+                        .categoryKeys("")
+                        .active(true)
+                        .sortOrder(2)
+                        .build(),
+                CatalogOffer.builder()
+                        .badge("10% OFF")
+                        .title("Three-Service Combo")
+                        .description("Get 10% off any three main service combo on the final price (Make-up + Nail + Hair).")
+                        .discountPercent(10.0)
+                        .minServices(3)
+                        .minOrderAmount(0.0)
+                        .firstBookingOnly(false)
+                        .categoryKeys("")
+                        .active(true)
+                        .sortOrder(3)
+                        .build()));
+    }
+
+    private static void seedStudio(StudioProfileRepository studioRepository) {
+        studioRepository.save(StudioProfile.builder()
+                .id(1L)
+                .name("Luxe Prism Studio")
+                .tagline("Door Step Luxury Services")
+                .artist("Smriti Bhaskaram")
+                .phone("+91 9102430234")
+                .instagram("@luxeprismstudio.hyd")
+                .specialties(String.join(",",
+                        "Bridal Makeup",
+                        "Reception Looks",
+                        "Party Makeup",
+                        "Engagement Glam",
+                        "Editorial & Fashion",
+                        "Occasion Styling"))
+                .build());
     }
 
     private static class SeedBuilder {
@@ -336,7 +410,8 @@ public class DataSeeder {
                 int durationMinutes,
                 Variant... variants) {
             List<Variant> variantList = List.of(variants);
-            for (Variant variant : variantList) {
+            for (int index = 0; index < variantList.size(); index++) {
+                Variant variant = variantList.get(index);
                 String displayName = variant.label() == null
                         ? groupName
                         : groupName + " (" + variant.label() + ")";
@@ -353,6 +428,7 @@ public class DataSeeder {
                         .groupKey(groupKey)
                         .groupName(groupName)
                         .variantLabel(variant.label())
+                        .variantOrder(index)
                         .kind("MAIN")
                         .available(variant.available())
                         .included(variant.included())

@@ -45,6 +45,9 @@ public class ServiceItem {
     /** Variant label, e.g. "Light Eye & Lip" or "With Extensions". */
     private String variantLabel;
 
+    /** Order of this variant inside its service group. */
+    private Integer variantOrder;
+
     /** MAIN for bookable services, ADD_ON for included/paid extras. */
     private String kind;
 

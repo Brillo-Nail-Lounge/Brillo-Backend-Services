@@ -8,10 +8,14 @@ import com.brillo.catalog.dto.ServiceDto;
 import com.brillo.catalog.dto.ServiceVariantDto;
 import com.brillo.catalog.dto.ServicesResponseDto;
 import com.brillo.catalog.dto.StudioDto;
+import com.brillo.catalog.entity.CatalogOffer;
 import com.brillo.catalog.entity.Category;
 import com.brillo.catalog.entity.ServiceItem;
+import com.brillo.catalog.entity.StudioProfile;
+import com.brillo.catalog.repository.CatalogOfferRepository;
 import com.brillo.catalog.repository.CategoryRepository;
 import com.brillo.catalog.repository.ServiceItemRepository;
+import com.brillo.catalog.repository.StudioProfileRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,49 +31,28 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Assembles the customer-facing catalog contract from the seeded brochure rows.
+ * Assembles the customer-facing catalog contract from owner-managed rows.
  * Multiple {@link ServiceItem} rows that share a groupKey become one service
- * with selectable variants; ADD_ON rows are returned separately.
+ * with selectable variants; ADD_ON rows are returned separately. Inactive
+ * offers and unavailable services/add-ons are omitted from customer responses.
  */
 @Service
 public class CatalogViewService {
 
-    public static final List<OfferDto> OFFERS = List.of(
-            new OfferDto(
-                    "5% OFF",
-                    "First Booking",
-                    "Get 5% off your first booking on any single main service over ₹2,000."),
-            new OfferDto(
-                    "5% OFF",
-                    "Two-Service Combo",
-                    "Get 5% off any two main service combo on the final price. Add-ons not included."),
-            new OfferDto(
-                    "10% OFF",
-                    "Three-Service Combo",
-                    "Get 10% off any three main service combo on the final price (Make-up + Nail + Hair)."));
-
-    public static final StudioDto STUDIO = new StudioDto(
-            "Luxe Prism Studio",
-            "Door Step Luxury Services",
-            "Smriti Bhaskaram",
-            "+91 9102430234",
-            "@luxeprismstudio.hyd",
-            List.of(
-                    "Bridal Makeup",
-                    "Reception Looks",
-                    "Party Makeup",
-                    "Engagement Glam",
-                    "Editorial & Fashion",
-                    "Occasion Styling"));
-
     private final ServiceItemRepository serviceItemRepository;
     private final CategoryRepository categoryRepository;
+    private final CatalogOfferRepository offerRepository;
+    private final StudioProfileRepository studioRepository;
 
     public CatalogViewService(
             ServiceItemRepository serviceItemRepository,
-            CategoryRepository categoryRepository) {
+            CategoryRepository categoryRepository,
+            CatalogOfferRepository offerRepository,
+            StudioProfileRepository studioRepository) {
         this.serviceItemRepository = serviceItemRepository;
         this.categoryRepository = categoryRepository;
+        this.offerRepository = offerRepository;
+        this.studioRepository = studioRepository;
     }
 
     @Transactional(readOnly = true)
@@ -81,6 +64,7 @@ public class CatalogViewService {
                 all.stream().filter(this::isMain).toList(), categoryByKey);
         List<AddOnDto> addOns = all.stream()
                 .filter(this::isAddOn)
+                .filter(this::isAvailable)
                 .map(this::toAddOn)
                 .toList();
         List<CategoryDto> categories = categoryRepository
@@ -93,7 +77,8 @@ public class CatalogViewService {
                         category.getImageUrl()))
                 .toList();
 
-        return new ServicesResponseDto(services, categories, addOns, OFFERS, STUDIO);
+        return new ServicesResponseDto(
+                services, categories, addOns, currentOffers(), currentStudio());
     }
 
     @Transactional(readOnly = true)
@@ -136,12 +121,14 @@ public class CatalogViewService {
 
         List<AddOnDto> addOns = all.stream()
                 .filter(this::isAddOn)
+                .filter(this::isAvailable)
                 .filter(addOn -> item.getCategoryKey() == null
                         || item.getCategoryKey().equals(addOn.getCategoryKey()))
                 .map(this::toAddOn)
                 .toList();
 
-        return Optional.of(new ServiceDetailResponseDto(service, addOns, OFFERS, STUDIO));
+        return Optional.of(new ServiceDetailResponseDto(
+                service, addOns, currentOffers(), currentStudio()));
     }
 
     private List<ServiceItem> sortedItems() {
@@ -170,8 +157,11 @@ public class CatalogViewService {
 
         List<ServiceDto> result = new ArrayList<>();
         for (List<ServiceItem> rows : groups.values()) {
-            List<ServiceItem> available = rows.stream()
-                    .filter(row -> !Boolean.FALSE.equals(row.getAvailable()))
+            List<ServiceItem> orderedRows = rows.stream()
+                    .sorted(variantComparator())
+                    .toList();
+            List<ServiceItem> available = orderedRows.stream()
+                    .filter(this::isAvailable)
                     .toList();
             if (available.isEmpty()) {
                 continue;
@@ -183,6 +173,9 @@ public class CatalogViewService {
                             && row.getPrice() > 0)
                     .min(Comparator
                             .comparingDouble(ServiceItem::getPrice)
+                            .thenComparingInt(row -> row.getVariantOrder() == null
+                                    ? Integer.MAX_VALUE
+                                    : row.getVariantOrder())
                             .thenComparingInt(row -> row.getSortOrder() == null
                                     ? Integer.MAX_VALUE
                                     : row.getSortOrder())
@@ -191,7 +184,7 @@ public class CatalogViewService {
                                     : row.getId()))
                     .orElse(available.get(0));
 
-            ServiceItem first = rows.get(0);
+            ServiceItem first = orderedRows.get(0);
             String categoryKey = representative.getCategoryKey() != null
                     ? representative.getCategoryKey()
                     : first.getCategoryKey();
@@ -201,21 +194,21 @@ public class CatalogViewService {
                     && !representative.getGroupName().isBlank()
                     ? representative.getGroupName()
                     : representative.getName();
-            String description = rows.stream()
+            String description = orderedRows.stream()
                     .map(ServiceItem::getDescription)
                     .filter(Objects::nonNull)
                     .filter(text -> !text.isBlank())
                     .findFirst()
                     .orElse("");
 
-            List<ServiceVariantDto> variants = rows.stream()
+            List<ServiceVariantDto> variants = orderedRows.stream()
                     .map(row -> new ServiceVariantDto(
                             String.valueOf(row.getId()),
                             row.getVariantLabel(),
                             row.getPrice() == null ? 0.0 : row.getPrice(),
                             row.getPriceLabel(),
                             Boolean.TRUE.equals(row.getIncluded()),
-                            !Boolean.FALSE.equals(row.getAvailable())))
+                            isAvailable(row)))
                     .toList();
 
             result.add(new ServiceDto(
@@ -223,7 +216,9 @@ public class CatalogViewService {
                     name,
                     description,
                     representative.getPrice() == null ? 0.0 : representative.getPrice(),
-                    first.getImageUrl(),
+                    representative.getImageUrl() != null
+                            ? representative.getImageUrl()
+                            : first.getImageUrl(),
                     categoryName,
                     categoryKey,
                     representative.getDurationMinutes(),
@@ -231,6 +226,66 @@ public class CatalogViewService {
                     variants));
         }
         return result;
+    }
+
+    private List<OfferDto> currentOffers() {
+        return offerRepository
+                .findAll(Sort.by(Sort.Direction.ASC, "sortOrder", "id"))
+                .stream()
+                .filter(offer -> offer.getActive() == null || offer.getActive())
+                .map(offer -> new OfferDto(
+                        offer.getBadge(),
+                        offer.getTitle(),
+                        offer.getDescription()))
+                .toList();
+    }
+
+    private StudioDto currentStudio() {
+        return studioRepository.findById(1L)
+                .map(this::toStudioDto)
+                .orElseGet(() -> new StudioDto(
+                        "", "", "", "", "", List.of()));
+    }
+
+    private StudioDto toStudioDto(StudioProfile studio) {
+        return new StudioDto(
+                studio.getName(),
+                studio.getTagline(),
+                studio.getArtist(),
+                studio.getPhone(),
+                studio.getInstagram(),
+                splitCsv(studio.getSpecialties()));
+    }
+
+    private static List<String> splitCsv(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<String> values = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String value = part.trim();
+            if (!value.isEmpty()) {
+                values.add(value);
+            }
+        }
+        return values;
+    }
+
+    private static Comparator<ServiceItem> variantComparator() {
+        return Comparator
+                .comparingInt((ServiceItem row) -> row.getVariantOrder() == null
+                        ? Integer.MAX_VALUE
+                        : row.getVariantOrder())
+                .thenComparingInt(row -> row.getSortOrder() == null
+                        ? Integer.MAX_VALUE
+                        : row.getSortOrder())
+                .thenComparingLong(row -> row.getId() == null
+                        ? Long.MAX_VALUE
+                        : row.getId());
+    }
+
+    private boolean isAvailable(ServiceItem item) {
+        return !Boolean.FALSE.equals(item.getAvailable());
     }
 
     private boolean isMain(ServiceItem item) {

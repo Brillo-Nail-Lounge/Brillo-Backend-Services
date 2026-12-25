@@ -46,6 +46,7 @@ services:
       DB_NAME: catalog_db
       DB_USER: ${DB_USER:-brillo}
       DB_PASSWORD: ${DB_PASSWORD:-brillo_dev_password}
+      STAFF_SERVICE_URL: http://staff-service:8085
     depends_on:
       postgres:
         condition: service_healthy

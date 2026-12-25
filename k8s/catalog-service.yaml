@@ -23,6 +23,8 @@ spec:
               value: jdbc:postgresql://postgres:5432/catalog_db
             - name: SPRING_DATASOURCE_PASSWORD
               value: password
+            - name: STAFF_SERVICE_URL
+              value: http://staff-service:80
 ---
 apiVersion: v1
 kind: Service

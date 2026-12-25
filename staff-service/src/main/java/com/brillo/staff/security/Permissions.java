@@ -16,6 +16,7 @@ public final class Permissions {
     public static final String DEVICE_MANAGE = "device:manage";
     public static final String STAFF_MANAGE = "staff:manage";
     public static final String AUDIT_READ = "audit:read";
+    public static final String CATALOG_MANAGE = "catalog:manage";
 
     public static final List<String> ROLES =
             List.of("OWNER", "MANAGER", "FRONT_DESK", "STYLIST");
@@ -29,7 +30,8 @@ public final class Permissions {
             REFUND_CREATE,
             DEVICE_MANAGE,
             STAFF_MANAGE,
-            AUDIT_READ);
+            AUDIT_READ,
+            CATALOG_MANAGE);
 
     public static final Map<String, List<String>> ROLE_PERMISSIONS = buildMatrix();
 
@@ -39,7 +41,16 @@ public final class Permissions {
     private static Map<String, List<String>> buildMatrix() {
         Map<String, List<String>> matrix = new LinkedHashMap<>();
         matrix.put("OWNER", ALL);
-        matrix.put("MANAGER", ALL);
+        matrix.put("MANAGER", List.of(
+                QUEUE_READ,
+                QUEUE_WRITE,
+                QUEUE_ASSIGN,
+                PAYMENT_RECORD,
+                DISCOUNT_APPLY,
+                REFUND_CREATE,
+                DEVICE_MANAGE,
+                STAFF_MANAGE,
+                AUDIT_READ));
         matrix.put("FRONT_DESK", List.of(
                 QUEUE_READ,
                 QUEUE_WRITE,

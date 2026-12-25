@@ -17,15 +17,25 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Seeds the demo treatments, invoices and upcoming booking for the demo
- * customer so a fresh database matches the data the apps were designed with.
+ * Seeds demo treatments, invoices and the upcoming booking for the demo
+ * customer using the Luxe Prism Studio brochure menu. Legacy demo rows are
+ * replaced automatically so local databases show the brochure data.
  */
 @Configuration
 public class DemoDataSeeder {
 
     private static final BigDecimal TAX_RATE = new BigDecimal("0.025");
+    private static final String DEMO_USER_ID = "usr_demo_anna";
+    private static final String STYLIST = "Smriti Bhaskaram";
+    private static final Set<String> LEGACY_TREATMENT_NAMES = Set.of(
+            "Gel Manicure & Pedicure",
+            "Acrylic Extensions",
+            "Spa Manicure",
+            "Nail Art Touch-up",
+            "Classic Pedicure");
 
     @Bean
     CommandLineRunner seedDemoData(
@@ -39,59 +49,66 @@ public class DemoDataSeeder {
                 return;
             }
 
-            if (treatmentRepository.count() == 0) {
+            boolean hasLegacyTreatments = treatmentRepository.findAll().stream()
+                    .anyMatch(treatment -> LEGACY_TREATMENT_NAMES.contains(treatment.getName()));
+            if (treatmentRepository.count() == 0 || hasLegacyTreatments) {
+                invoiceLineItemRepository.deleteAllInBatch();
+                invoiceRepository.deleteAllInBatch();
+                treatmentRepository.deleteAllInBatch();
+
                 treatmentRepository.saveAll(List.of(
-                        treatment("trt_001", "Gel Manicure & Pedicure",
-                                "Signature care package", "Sarah Jenkins",
-                                "May 12, 2026", "10:00 AM", "UPCOMING", 2200,
-                                "Shade selected: Rose Quartz"),
-                        treatment("trt_002", "Acrylic Extensions",
-                                "Full set with custom shaping", "Mia Kapoor",
-                                "Apr 18, 2026", "4:30 PM", "COMPLETED", 2500,
-                                "Aftercare: cuticle oil twice daily"),
-                        treatment("trt_003", "Spa Manicure",
-                                "Exfoliation, mask, and massage", "Olivia Chen",
-                                "Mar 30, 2026", "12:15 PM", "COMPLETED", 1500,
-                                "Loyalty points earned: 150"),
-                        treatment("trt_004", "Nail Art Touch-up",
-                                "Custom detail work", "Sarah Jenkins",
-                                "Jun 02, 2026", "3:00 PM", "UPCOMING", 850,
-                                "Design reference saved with booking"),
-                        treatment("trt_005", "Classic Pedicure",
-                                "Nail shaping, cuticle care, and polish", "Emma Rossi",
-                                "Feb 14, 2026", "11:00 AM", "COMPLETED", 1000,
-                                "Shade used: Velvet Merlot")));
+                        treatment("trt_001", "Bridal Makeup",
+                                "Bold Eye & Lip", "Dec 30, 2026", "10:00 AM",
+                                "UPCOMING", 28599,
+                                "Trial booked for reception look"),
+                        treatment("trt_002", "Nail Acrylic/Gel Extension",
+                                "Medium", "Dec 12, 2026", "4:30 PM",
+                                "COMPLETED", 2199,
+                                "Matt top coat • cuticle oil included"),
+                        treatment("trt_003", "Glow/Dewy Makeup",
+                                "Light Eye & Lip", "Nov 20, 2026", "12:15 PM",
+                                "COMPLETED", 4099,
+                                "MAC product upgrade selected"),
+                        treatment("trt_004", "Hair Curling",
+                                "Wavy", "Dec 28, 2026", "3:00 PM",
+                                "UPCOMING", 1699,
+                                "Heat protection serum added"),
+                        treatment("trt_005", "Premium Saree Draping / Dupatta Setting",
+                                "Saree Draping", "Oct 14, 2026", "11:00 AM",
+                                "COMPLETED", 799,
+                                "Draped with pleats pinned")));
 
                 invoiceRepository.saveAll(List.of(
-                        invoice("inv_trt_002", "trt_002", "INV-BR-2026-0418",
-                                "Apr 18, 2026", "Anna", "Paid", "UPI"),
-                        invoice("inv_trt_003", "trt_003", "INV-BR-2026-0330",
-                                "Mar 30, 2026", "Anna", "Paid", "Credit Card"),
-                        invoice("inv_trt_005", "trt_005", "INV-BR-2026-0214",
-                                "Feb 14, 2026", "Anna", "Paid", "Debit Card")));
+                        invoice("inv_trt_002", "trt_002", "INV-LPS-2026-1212",
+                                "Dec 12, 2026", "Anna", "Paid", "UPI"),
+                        invoice("inv_trt_003", "trt_003", "INV-LPS-2026-1120",
+                                "Nov 20, 2026", "Anna", "Paid", "Credit Card"),
+                        invoice("inv_trt_005", "trt_005", "INV-LPS-2026-1014",
+                                "Oct 14, 2026", "Anna", "Paid", "Debit Card")));
 
                 invoiceLineItemRepository.saveAll(List.of(
-                        lineItem("inv_trt_002", "Acrylic extensions full set", 1900, 0),
-                        lineItem("inv_trt_002", "Custom shaping", 280, 1),
-                        lineItem("inv_trt_002", "Gel top coat", 200.95, 2),
-                        lineItem("inv_trt_003", "Spa manicure service", 1100, 0),
-                        lineItem("inv_trt_003", "Hydrating mask", 180, 1),
-                        lineItem("inv_trt_003", "Hand massage", 148.57, 2),
-                        lineItem("inv_trt_005", "Classic pedicure", 800, 0),
-                        lineItem("inv_trt_005", "Premium polish", 152.38, 1)));
+                        lineItem("inv_trt_002", "Nail Acrylic/Gel Extension (Medium)", 1880.00, 0),
+                        lineItem("inv_trt_002", "Cuticle care & finishing", 214.29, 1),
+                        lineItem("inv_trt_003", "Glow/Dewy Makeup (Light Eye & Lip)", 3513.81, 0),
+                        lineItem("inv_trt_003", "MAC product upgrade", 390.00, 1),
+                        lineItem("inv_trt_005", "Premium Saree Draping / Dupatta Setting", 760.95, 0)));
             }
 
-            if (bookingRepository.count() == 0) {
+            boolean hasLegacyDemoBooking = bookingRepository.findById("bkg_demo_001")
+                    .map(booking -> !"Bridal Makeup".equals(booking.getServiceName()))
+                    .orElse(false);
+            if (bookingRepository.count() == 0 || hasLegacyDemoBooking) {
                 bookingRepository.save(Booking.builder()
                         .id("bkg_demo_001")
-                        .userId("usr_demo_anna")
+                        .userId(DEMO_USER_ID)
                         .customerName("Anna")
                         .customerEmail("anna@example.com")
                         .serviceId(1L)
-                        .serviceName("Classic Manicure")
-                        .serviceDescription("Nail shaping, cuticle care, and polish.")
-                        .stylistName("Sarah Jenkins")
-                        .priceAmount(new BigDecimal("850.00"))
+                        .serviceName("Bridal Makeup")
+                        .serviceDescription(
+                                "Signature bridal artistry with premium products and a flawless long-wear base. Bold Eye & Lip.")
+                        .stylistName(STYLIST)
+                        .priceAmount(new BigDecimal("28599.00"))
                         .date(LocalDate.now().plusDays(2).toString())
                         .time("10:00 AM")
                         .status("UPCOMING")
@@ -106,7 +123,6 @@ public class DemoDataSeeder {
             String id,
             String name,
             String packageName,
-            String stylistName,
             String date,
             String time,
             String status,
@@ -114,10 +130,10 @@ public class DemoDataSeeder {
             String note) {
         return Treatment.builder()
                 .id(id)
-                .userId("usr_demo_anna")
+                .userId(DEMO_USER_ID)
                 .name(name)
                 .packageName(packageName)
-                .stylistName(stylistName)
+                .stylistName(STYLIST)
                 .date(date)
                 .time(time)
                 .status(status)

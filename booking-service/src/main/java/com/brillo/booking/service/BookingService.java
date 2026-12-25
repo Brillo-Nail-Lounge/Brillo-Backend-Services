@@ -1,5 +1,6 @@
 package com.brillo.booking.service;
 
+import com.brillo.booking.client.AddOnSnapshot;
 import com.brillo.booking.client.CatalogClient;
 import com.brillo.booking.client.ServiceSnapshot;
 import com.brillo.booking.dto.BookingDto;
@@ -15,11 +16,13 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 public class BookingService {
@@ -76,6 +79,21 @@ public class BookingService {
         }
 
         ServiceSnapshot service = catalogClient.getService(serviceId);
+        List<Long> addOnIds = parseAddOnIds(request);
+        List<AddOnSnapshot> addOns = addOnIds.isEmpty()
+                ? List.of()
+                : catalogClient.getAddOns(addOnIds);
+
+        double addOnTotal = addOns.stream().mapToDouble(AddOnSnapshot::price).sum();
+        String serviceDescription = service.description();
+        if (!addOns.isEmpty()) {
+            String addOnNames = addOns.stream()
+                    .map(AddOnSnapshot::name)
+                    .collect(Collectors.joining(", "));
+            serviceDescription = serviceDescription.isBlank()
+                    ? "Add-ons: " + addOnNames
+                    : serviceDescription + " Add-ons: " + addOnNames;
+        }
 
         boolean duplicate = bookingRepository
                 .existsByUserIdAndServiceIdAndDateAndTimeAndStatusNot(
@@ -93,9 +111,9 @@ public class BookingService {
                 .customerEmail(email)
                 .serviceId(serviceId)
                 .serviceName(service.name())
-                .serviceDescription(service.description())
+                .serviceDescription(serviceDescription)
                 .stylistName(service.stylistName())
-                .priceAmount(BigDecimal.valueOf(service.price()))
+                .priceAmount(BigDecimal.valueOf(service.price() + addOnTotal))
                 .date(date)
                 .time(time)
                 .status("UPCOMING")
@@ -156,6 +174,26 @@ public class BookingService {
         booking.setStatus("CANCELLED");
         booking.setStaffStatus("CANCELLED");
         bookingRepository.save(booking);
+    }
+
+    private static List<Long> parseAddOnIds(CreateBookingRequest request) {
+        if (request == null || request.addOnIds() == null) {
+            return List.of();
+        }
+        LinkedHashSet<Long> ids = new LinkedHashSet<>();
+        for (String raw : request.addOnIds()) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            try {
+                ids.add(Long.parseLong(raw.trim()));
+            } catch (NumberFormatException ex) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "One or more selected add-ons are unavailable.");
+            }
+        }
+        return List.copyOf(ids);
     }
 
     private static String customerName(String name, String email) {

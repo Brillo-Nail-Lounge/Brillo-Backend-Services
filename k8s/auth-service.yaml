@@ -25,6 +25,13 @@ spec:
               value: password
             - name: JWT_SECRET
               value: brillo-local-dev-jwt-secret-change-me
+            # Comma-separated OAuth audiences; leave empty to disable that provider.
+            - name: GOOGLE_OAUTH_CLIENT_IDS
+              value: ""
+            - name: APPLE_CLIENT_IDS
+              value: ""
+            - name: APPLE_APP_CALLBACK_URI
+              value: com.naillounge.brillocolor://oauth/apple/callback
 ---
 apiVersion: v1
 kind: Service

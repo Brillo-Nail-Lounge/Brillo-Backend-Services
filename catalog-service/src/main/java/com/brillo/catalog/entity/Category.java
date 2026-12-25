@@ -19,9 +19,11 @@ public class Category {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    private String categoryKey;
     private String name;
     private String description;
     private String imageUrl;
+    private Integer sortOrder;
 
     @OneToMany(mappedBy = "category", cascade = CascadeType.ALL)
     @JsonManagedReference

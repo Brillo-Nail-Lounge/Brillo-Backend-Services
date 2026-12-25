@@ -8,6 +8,13 @@ info:
     refresh, token revoke and device activation require a staff bearer token.
     Customer tokens are rejected. Manual payments (cash/card/UPI) are recorded
     directly; no payment provider is integrated in v1.
+
+    OWNER staff also manage the customer-facing catalog through
+    `/api/catalog/admin/**`, served by catalog-service behind the gateway.
+    Those routes require a staff bearer token, verify the OWNER-only
+    `catalog:manage` permission by live introspection of `/api/staff/me`,
+    and write audit entries through `POST /api/staff/audit`. Managers and
+    other roles do not receive `catalog:manage`.
 servers:
   - url: http://localhost:3000
     description: Local development
@@ -19,6 +26,7 @@ tags:
   - name: Payments
   - name: Audit
   - name: Realtime
+  - name: Catalog Admin
 
 security:
   - bearerAuth: []
@@ -657,6 +665,29 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/AuditEntry' }
 
+    post:
+      tags: [Audit]
+      summary: Record a catalog admin audit entry (OWNER, `catalog:manage`)
+      description: |
+        Called by catalog-service after an owner catalog mutation. Requires
+        the OWNER-only `catalog:manage` permission. `action` and `entityType`
+        are required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditWriteRequest'
+      responses:
+        '201':
+          description: Audit entry recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/staff/events:
     get:
       tags: [Realtime]
@@ -673,6 +704,303 @@ paths:
             text/event-stream:
               schema:
                 type: string
+
+  /api/catalog/admin/catalog:
+    get:
+      tags: [Catalog Admin]
+      summary: Full admin catalog snapshot (OWNER, `catalog:manage`)
+      description: |
+        Served by catalog-service behind the gateway. Includes hidden services,
+        add-ons and paused offers. Requires a staff bearer token whose live
+        `/api/staff/me` permissions include `catalog:manage`.
+      responses:
+        '200':
+          description: Admin catalog
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCatalogResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/services:
+    post:
+      tags: [Catalog Admin]
+      summary: Create a service group with variants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceRequest' }
+      responses:
+        '201':
+          description: Service created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminService' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/services/{groupKey}:
+    put:
+      tags: [Catalog Admin]
+      summary: Replace a service group, its variants and prices
+      parameters:
+        - name: groupKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceRequest' }
+      responses:
+        '200':
+          description: Service updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminService' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Catalog Admin]
+      summary: Delete a service group and all of its variants
+      parameters:
+        - name: groupKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Service deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/services/{groupKey}/availability:
+    patch:
+      tags: [Catalog Admin]
+      summary: Show or hide a service group in the customer catalog
+      parameters:
+        - name: groupKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AvailabilityRequest' }
+      responses:
+        '200':
+          description: Availability updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminService' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/add-ons:
+    post:
+      tags: [Catalog Admin]
+      summary: Create an add-on (included product or paid extra)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddOnRequest' }
+      responses:
+        '201':
+          description: Add-on created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAddOn' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/add-ons/{id}:
+    put:
+      tags: [Catalog Admin]
+      summary: Update an add-on
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddOnRequest' }
+      responses:
+        '200':
+          description: Add-on updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAddOn' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Catalog Admin]
+      summary: Delete an add-on
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Add-on deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/categories:
+    post:
+      tags: [Catalog Admin]
+      summary: Create a service/add-on category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryRequest' }
+      responses:
+        '201':
+          description: Category created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/categories/{categoryKey}:
+    put:
+      tags: [Catalog Admin]
+      summary: Update a category (key is immutable)
+      parameters:
+        - name: categoryKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryRequest' }
+      responses:
+        '200':
+          description: Category updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Catalog Admin]
+      summary: Delete an empty category
+      parameters:
+        - name: categoryKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Category deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/offers:
+    post:
+      tags: [Catalog Admin]
+      summary: Create a customer discount offer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferRequest' }
+      responses:
+        '201':
+          description: Offer created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOffer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/offers/{id}:
+    put:
+      tags: [Catalog Admin]
+      summary: Update an offer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferRequest' }
+      responses:
+        '200':
+          description: Offer updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOffer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Catalog Admin]
+      summary: Delete an offer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Offer deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/catalog/admin/studio:
+    put:
+      tags: [Catalog Admin]
+      summary: Update the studio profile shown to customers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StudioRequest' }
+      responses:
+        '200':
+          description: Studio profile updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminStudio' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
 components:
   securitySchemes:
@@ -1033,3 +1361,188 @@ components:
         ipAddress: { type: string, nullable: true }
         userAgent: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
+
+    AuditWriteRequest:
+      type: object
+      required: [action, entityType]
+      properties:
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, nullable: true }
+        details:
+          type: object
+          additionalProperties: true
+
+    AdminCatalogResponse:
+      type: object
+      properties:
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/AdminCategory' }
+        services:
+          type: array
+          items: { $ref: '#/components/schemas/AdminService' }
+        addOns:
+          type: array
+          items: { $ref: '#/components/schemas/AdminAddOn' }
+        offers:
+          type: array
+          items: { $ref: '#/components/schemas/AdminOffer' }
+        studio:
+          $ref: '#/components/schemas/AdminStudio'
+
+    AdminCategory:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        key: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        imageUrl: { type: string, nullable: true }
+        sortOrder: { type: integer, nullable: true }
+
+    AdminVariant:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        label: { type: string, nullable: true }
+        price: { type: number }
+        priceLabel: { type: string, nullable: true }
+        included: { type: boolean }
+        available: { type: boolean }
+
+    AdminService:
+      type: object
+      properties:
+        groupKey: { type: string }
+        name: { type: string }
+        description: { type: string }
+        price: { type: number }
+        imageUrl: { type: string, nullable: true }
+        categoryKey: { type: string, nullable: true }
+        categoryName: { type: string, nullable: true }
+        durationMinutes: { type: integer, nullable: true }
+        stylistName: { type: string, nullable: true }
+        sortOrder: { type: integer, nullable: true }
+        available: { type: boolean }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/AdminVariant' }
+
+    AdminAddOn:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        price: { type: number }
+        detail: { type: string, nullable: true }
+        categoryKey: { type: string, nullable: true }
+        categoryName: { type: string, nullable: true }
+        included: { type: boolean }
+        available: { type: boolean }
+        sortOrder: { type: integer, nullable: true }
+
+    AdminOffer:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        badge: { type: string }
+        title: { type: string }
+        description: { type: string }
+        discountPercent: { type: number }
+        minServices: { type: integer }
+        minOrderAmount: { type: number }
+        firstBookingOnly: { type: boolean }
+        categoryKeys:
+          type: array
+          items: { type: string }
+        active: { type: boolean }
+        sortOrder: { type: integer, nullable: true }
+
+    AdminStudio:
+      type: object
+      properties:
+        name: { type: string }
+        tagline: { type: string }
+        artist: { type: string }
+        phone: { type: string }
+        instagram: { type: string }
+        specialties:
+          type: array
+          items: { type: string }
+
+    VariantRequest:
+      type: object
+      properties:
+        id: { type: integer, format: int64, nullable: true }
+        label: { type: string, nullable: true }
+        price: { type: number }
+        priceLabel: { type: string, nullable: true }
+        included: { type: boolean }
+        available: { type: boolean }
+
+    ServiceRequest:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        categoryKey: { type: string }
+        imageUrl: { type: string }
+        durationMinutes: { type: integer }
+        stylistName: { type: string }
+        sortOrder: { type: integer, nullable: true }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/VariantRequest' }
+
+    AddOnRequest:
+      type: object
+      properties:
+        name: { type: string }
+        price: { type: number }
+        detail: { type: string }
+        categoryKey: { type: string }
+        included: { type: boolean }
+        available: { type: boolean }
+        sortOrder: { type: integer, nullable: true }
+
+    CategoryRequest:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        imageUrl: { type: string }
+        sortOrder: { type: integer, nullable: true }
+
+    OfferRequest:
+      type: object
+      properties:
+        badge: { type: string, nullable: true }
+        title: { type: string }
+        description: { type: string }
+        discountPercent: { type: number }
+        minServices: { type: integer }
+        minOrderAmount: { type: number }
+        firstBookingOnly: { type: boolean }
+        categoryKeys:
+          type: array
+          items: { type: string }
+        active: { type: boolean }
+        sortOrder: { type: integer, nullable: true }
+
+    StudioRequest:
+      type: object
+      properties:
+        name: { type: string }
+        tagline: { type: string }
+        artist: { type: string }
+        phone: { type: string }
+        instagram: { type: string }
+        specialties:
+          type: array
+          items: { type: string }
+
+    AvailabilityRequest:
+      type: object
+      properties:
+        available: { type: boolean }
